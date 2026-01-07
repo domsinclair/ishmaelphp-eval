@@ -1,76 +1,33 @@
-# Applied Metrics Guide for IshmaelPHP
+# Applied Metrics in IshmaelPHP
 
-## Introduction
-
-This guide takes the concept of metric testing and applies it directly to IshmaelPHP. Unlike general discussions of metrics, this document shows how to measure, analyze, and interpret key aspects of the framework in practice.
-
-Metric testing helps you understand:
-- How quickly the framework handles requests
-- Memory usage and efficiency
-- Database query performance
-- Module loading and middleware overhead
-
-IMPORTANT: Metrics are machine- and environment-specific. Your results will vary. The purpose of this guide is education and understanding, not competitive benchmarking.
+This document explains *applied, honest performance measurement* in IshmaelPHP.
+The goal is **education**, not marketing benchmarks.
 
 ---
 
-## 1. Setting Up the Test Environment
+## 1. Philosophy of These Metrics
 
-### Requirements
-- PHP 8.x
-- Composer
-- A local web server (Herd, Valet, Apache, Nginx, or PHP built-in server)
-- SQLite (default) or MySQL/PostgreSQL
+These benchmarks are designed to:
 
-### Create a Fresh Starter App
+* Show **where framework cost actually lives**
+* Distinguish **cold start** vs **warm execution**
+* Teach developers **how to measure correctly**
+* Avoid misleading “requests per second” claims
 
-```bash
-composer create-project ishmael/ishmaelphp-starter ishmaelmetrics
-cd ishmaelmetrics
-```
-
-The starter application automatically:
-- Creates a `.env` file
-- Generates an application key
-- Creates a SQLite database at `storage/ishmael.sqlite` on first run
-
-No manual configuration is required.
+No web server, no PHP-FPM, no network — just PHP execution cost.
 
 ---
 
-## 2. Metric Types and IshmaelPHP
+## 2. Basic Metric: Single Cold Execution
 
-### Execution Time
-Measures how long the framework takes to resolve routes, run middleware, execute controllers, and return a response.
-
-### Memory Usage
-Tracks peak and average memory consumption per request.
-
-### Routing and Middleware Overhead
-Evaluates how additional routes and middleware layers affect performance.
-
-### Database Metrics
-Measures query execution time, number of queries, and efficiency.
-
-### Framework-Specific Metrics
-- Module discovery
-- Dependency resolution
-- Migration and seeding performance
-
----
-
-## 3. Running Your First Metrics
-
-### Basic Controller Timing (CLI)
-
-Create a file called `metrics_basic.php` in the project root:
+### File: `metrics_basic.php`
 
 ```php
 <?php
 
 use Ishmael\Core\Http\Request;
 use Ishmael\Core\Http\Response;
-use Home\Controllers\HomeController;
+use Modules\Home\Controllers\HomeController;
 
 require 'vendor/autoload.php';
 
@@ -80,7 +37,7 @@ $request = new Request('GET', '/');
 $response = new Response();
 
 $controller = new HomeController();
-$response = $controller->welcome($request, $response);
+$response = $controller->index($request, $response);
 
 $end = microtime(true);
 
@@ -88,78 +45,227 @@ echo "Execution time: " . ($end - $start) . " seconds\n";
 echo "Peak memory usage: " . (memory_get_peak_usage() / 1024) . " KB\n";
 ```
 
-Run it with:
+### What This Measures
 
-```bash
-php metrics_basic.php
-```
+* Composer autoload
+* Opcode compilation
+* Controller construction
+* Request / response creation
+* Controller method execution
+
+This is effectively a **cold start** measurement.
+
+### What Can Be Learned
+
+* Startup cost of the framework
+* Memory footprint of a minimal request
+* Impact of autoloading and first execution
 
 ---
 
-## 4. Repeated Request Metrics
+## 3. Integrated Metric: Warm Execution Average
+
+### File: `metrics_integrated.php`
 
 ```php
+<?php
+
+use Ishmael\Core\Http\Request;
+use Ishmael\Core\Http\Response;
+use Modules\Home\Controllers\HomeController;
+
+require 'vendor/autoload.php';
+
 $iterations = 100;
 $totalTime = 0;
+$peakMemory = 0;
 
 for ($i = 0; $i < $iterations; $i++) {
     $start = microtime(true);
-    $controller->welcome(new Request('GET', '/'), new Response());
+
+    $controller = new HomeController();
+    $request = new Request('GET', '/');
+    $response = new Response();
+    $controller->index($request, $response);
+
     $totalTime += microtime(true) - $start;
+    $peakMemory = max($peakMemory, memory_get_peak_usage());
 }
 
-echo "Average execution time: " . ($totalTime / $iterations) . " seconds\n";
+$averageSeconds = $totalTime / $iterations;
+$averageMilliseconds = $averageSeconds * 1000;
+
+echo "Average execution time: {$averageSeconds} seconds\n";
+echo "Average execution time: {$averageMilliseconds} ms\n";
+echo "Peak memory usage during iterations: " . ($peakMemory / 1024) . " KB\n";
+```
+
+This measures **steady-state performance** once classes and caches are loaded.
+
+---
+
+## 4. Running the Metrics
+
+### Bash Script Example
+
+```bash
+#!/bin/bash
+
+echo "Running basic metrics..."
+php metrics_basic.php
+
+echo ""
+echo "Running integrated metrics..."
+php metrics_integrated.php
 ```
 
 ---
 
-## 5. Database Metrics
+## 5. Interpreting Results
 
-If your module performs database queries:
+These tests were run on an old Dell Workstation with Dual Xenon 1.67kHz processors and 32GB RAM. A capable machine but not a speed machine.
+
+**Cold test output example:**
+
+```bash
+Execution time: 0.0055971145629883 seconds
+Peak memory usage: 685.8984375 KB
+```
+
+**Integrated iterated test example:**
+
+```bash
+Average execution time: 5.673885345459E-5 seconds
+Average execution time: 0.05673885345459 ms
+Peak memory usage during iterations: 686 KB
+```
+
+> **Note:** The cold start (~5.6 ms) is much slower than the warm average (~0.056 ms) because the cold test includes autoloading and initial setup. Subsequent iterations benefit from warmed-up memory and opcode cache.
+
+Hardware differences will change absolute values, but the pattern is consistent.
+
+---
+
+## 6. Enhancing Realism: Controller Work
+
+### Suggested Additional Method
+
+Add the following method to `HomeController`. It performs a simple computation:
 
 ```php
-$db = app('db');
-$db->enableQueryLog();
+public function compute(): Response
+{
+    $sum = 0;
+    for ($i = 0; $i < 1000; $i++) {
+        $sum += sqrt($i);
+    }
 
-$users = $db->table('users')->get();
-
-foreach ($db->getQueryLog() as $query) {
-    echo $query['sql'] . " took " . $query['time'] . " seconds\n";
+    return Response::json(['result' => $sum]);
 }
 ```
 
 ---
 
-## 6. Interpreting Results
+## 7. Metrics for `compute()` Method
 
-- Look for trends, not single numbers
-- Compare changes after adding modules or middleware
-- Identify unusually expensive operations
-- Expect variation between machines
+### Basic Cold Execution: `metrics_compute_basic.php`
 
----
+```php
+<?php
 
-## 7. Example Output (Author Machine)
+use Modules\Home\Controllers\HomeController;
+use Ishmael\Core\Http\Request;
+use Ishmael\Core\Http\Response;
 
+require 'vendor/autoload.php';
+
+$start = microtime(true);
+
+$controller = new HomeController();
+$response = $controller->compute();
+
+$end = microtime(true);
+
+echo "Execution time: " . ($end - $start) . " seconds\n";
+echo "Peak memory usage: " . (memory_get_peak_usage() / 1024) . " KB\n";
+
+// Optional: show result for verification
+$data = $response->getBody();
+echo "Response body: {$data}\n";
 ```
-Execution time: 0.0124 seconds
-Peak memory usage: 1432 KB
-Average execution time (100 runs): 0.0131 seconds
+
+### Integrated Iterated Test: `metrics_compute_integrated.php`
+
+```php
+<?php
+
+use Modules\Home\Controllers\HomeController;
+
+require 'vendor/autoload.php';
+
+$iterations = 100;
+$totalTime = 0;
+$peakMemory = 0;
+
+for ($i = 0; $i < $iterations; $i++) {
+    $controller = new HomeController();
+
+    $start = microtime(true);
+    $response = $controller->compute();
+    $totalTime += microtime(true) - $start;
+    $peakMemory = max($peakMemory, memory_get_peak_usage());
+}
+
+$averageSeconds = $totalTime / $iterations;
+$averageMs = $averageSeconds * 1000;
+
+echo "Average execution time: {$averageSeconds} seconds\n";
+echo "Average execution time: {$averageMs} ms\n";
+echo "Peak memory usage during iterations: " . ($peakMemory / 1024) . " KB\n";
 ```
 
-These results are specific to one machine and are provided only as an example.
+Run them:
+
+```bash
+php metrics_compute_basic.php
+php metrics_compute_integrated.php
+```
+**Cold test output example:**
+
+```bash
+Execution time: 0.0070037841796875 seconds
+Peak memory usage: 686.046875 KB
+Response body: {"result":21065.833110879048}
+```
+
+**Integrated iterated test example:**
+
+```bash
+Average execution time: 0.0001187539100647 seconds
+Average execution time: 0.1187539100647 ms
+Peak memory usage during iterations: 686.8203125 KB
+```
+### Interpretation of Results
+
+* **Cold test:** Single execution includes controller creation, computation loop, and JSON encoding. Example: ~7 ms, ~686 KB memory. Shows the true cost of the request including object instantiation.
+
+* **Integrated test:** Average per-call execution isolates the computation and response generation. Example: ~0.145 ms per iteration. Dramatically faster due to warmed-up memory and cached PHP classes.
+
+* **Educational takeaways:**
+
+  * Cold vs Warm execution demonstrates framework startup costs.
+  * Micro-benchmarking isolates actual computation cost.
+  * JSON response creation is lightweight relative to the computation itself.
 
 ---
 
-## 8. Next Steps
+## 8. Key Takeaways
 
-- Add middleware layers and re-test
-- Add database writes and measure impact
-- Use profilers like Xdebug or Blackfire
-- Create your own metrics relevant to your application
+* Always separate cold and warm metrics.
+* Framework cost is usually minimal compared to actual logic.
+* Measure realistically on your own hardware.
+* Include peak memory in iterated tests to understand steady-state impact.
+* Focus on developer productivity and maintainability: Ishmael may not be the fastest PHP framework, but it is designed to be reliable, easy to learn, and AI-friendly, helping developers become productive quickly.
+
 
 ---
-
-## Final Notes
-
-This document is part of an open, honest, and educational approach to evaluating IshmaelPHP. You are encouraged to modify, extend, and share your own results.

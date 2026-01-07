@@ -134,10 +134,10 @@ All examples are designed to be simple, inspectable, and modifiable.
 
 If you agree with the philosophy outlined above, continue with the following documents:
 
-* **methodology.md** – How evaluation is approached and why
-* **setup.md** – Setting up your environment and installing the starter app
-* **testing.md** – Running simple, honest test scripts
-* **environments/** – Notes for Apache, Nginx, and other setups
+* [**methodology.md**](methodology.md) – How evaluation is approached and why
+* [**setup.md**](setup.md) – Setting up your environment and installing the starter app
+* [**metrics.md**](metrics.md) – A brief summary of what metrics are
+* [**appliedMetrics.md**](appliedMetrics.md) – Adding your first metric tests to a real Ishmael application
 
 If you disagree with this approach, that is perfectly reasonable.
 
